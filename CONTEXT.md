@@ -205,7 +205,6 @@ del texto del usuario: histeresis=3, limite=85 (el LLM mando contexto como
 texto libre)".
 
 **Estado final:** APPROVE del portfolio-reviewer (0 blockers, NITs opcionales anotados) → promovido a raíz y commiteado localmente (commit `8c1b780`). Suite: 165 tests, ruff clean, 8 plantillas. Próximo paso: push manual del usuario a GitHub.
-commit local por el promoter, push manual del usuario).
 
 ### Files created / modified (Phases 3+4)
 
