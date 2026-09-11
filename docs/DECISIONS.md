@@ -339,6 +339,57 @@
   GitHub account and publishing cadence; (−) the user must run
   `git push` manually after the promoter commits.
 
+## ADR-022 — Parameter extraction from user text: 3-layer defense
+
+- **Status:** Accepted (IA-layer refinement, 11 Sep 2026)
+- **Context:** A real e2e run with `qwen2.5-coder:7b` showed the LLM using
+  template **defaults** (limite=80, histeresis=2) instead of the thresholds
+  the user actually stated ("limite 85 °C y histeresis de 3 °C"). The
+  threshold values were expressed in natural language and never reached the
+  generator as structured parameters.
+- **Decision:** Three complementary layers close the gap: (1) `SYSTEM_PROMPT`
+  instructs the model to pass numeric thresholds as a `contexto` JSON object
+  with the exact template keys (never prose); (2) `generator.py` normalises
+  parameter keys through `_PARAM_ALIASES` (EN variants / LLM misspellings
+  such as `limit_C`/`hysteresis_C`/`presion_high` → canonical Spanish keys);
+  (3) if the model still sends **free text**, a deterministic regex-only
+  heuristic (`_extract_params_from_text`) infers explicit thresholds with
+  two priorities: key-phrase + number ("limite 85", "hysteresis de 3"),
+  then number + engineering unit ("85 °C", "6 bar"). Inferred values are
+  applied and the caller receives an honest warning ("parametros inferidos
+  del texto del usuario … (el LLM mando contexto como texto libre)"). No
+  LLM round-trip is involved: the heuristic is deterministic and testable.
+- **Consequences:** (+) the user's stated thresholds reach the generated SCL
+  even when the model is sloppy (verified: `limite 85 grados y histeresis de
+  3` → `parametros: limite=85, histeresis=3`); (+) defaults are still a safe
+  fallback and always warned about; (−) the heuristic intentionally returns
+  `{}` on ambiguous text, falling back to defaults + warning (never guesses).
+
+## ADR-023 — Eight production SCL templates
+
+- **Status:** Accepted (IA-layer refinement, 11 Sep 2026)
+- **Context:** Phase 4 shipped four templates; the LLM-facing tool surface
+  advertised only those. Supervision of speed, current and vibration plus
+  tank-level control are recurring plant automation needs and give the
+  agent (and the portfolio demo) a much wider, still-100%-deterministic
+  generation surface.
+- **Decision:** `generator.py` now ships **8 templates** —
+  `proteccion_termica`, `supervision_presion`, `supervision_velocidad`,
+  `supervision_corriente`, `supervision_vibracion`,
+  `control_nivel_tanque`, `control_arranque_parada`, `acumulador_horas`.
+  Each follows the same pattern (FUNCTION_BLOCK + VAR_INPUT/VAR_OUTPUT/VAR,
+  commented step logic, `_HEADER`/`_GENERATED_TAG`, `// Objetivo:` and an
+  embedded `parametros:` comment), passes the structural validator, and is
+  registered with documented defaults in `_TEMPLATE_PARAMS`, name aliases in
+  `_TEMPLATE_ALIASES`, and parameter-key aliases in `_PARAM_ALIASES`. The
+  tool descriptions (`mcp/server.py`, `tools_registry.py`) advertise all 8
+  with their exact parameter keys so the LLM can fill `contexto` correctly.
+- **Consequences:** (+) deterministic generation stays the rule (ADR-015):
+  the LLM only selects a template and parameters; (+) every template is
+  independently testable (`TestNewTemplates`); (−) templates are structural
+  skeletons — business-specific logic still needs human review before
+  download (unchanged safety invariant).
+
 ---
 
 ## Open questions (for later phases)

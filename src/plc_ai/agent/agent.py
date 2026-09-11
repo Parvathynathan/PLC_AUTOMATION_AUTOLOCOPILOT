@@ -60,6 +60,26 @@ plain text (no JSON needed).
 freely: choose a template and its parameters via the generar_scl tool, then \
 verify the result with validar_scl. The LLM never authors SCL source code.
 
+## Extracting template parameters (important)
+
+- When the user specifies numeric thresholds in their request (e.g. "limite 85 °C", \
+"hysteresis of 3", "pressure alta 6 bar"), you MUST pass them to generar_scl via \
+the `contexto` argument as a JSON object with the EXACT parameter keys of the \
+chosen template. Do not describe them in prose; put them in contexto.
+- Template parameter keys (use exactly these):
+  * proteccion_termica: {"limite": <float>, "histeresis": <float>}
+  * supervision_presion: {"presion_alta": <float>, "presion_baja": <float>}
+  * supervision_velocidad: {"velocidad_alta": <float>, "velocidad_baja": <float>}
+  * supervision_corriente: {"corriente_max": <float>, "corriente_retorno": <float>}
+  * supervision_vibracion: {"vibracion_max": <float>, "vibracion_histeresis": <float>}
+  * control_nivel_tanque: {"nivel_alto": <float>, "nivel_bajo": <float>, "nivel_medio": <float>}
+  * control_arranque_parada and acumulador_horas take no numeric parameters.
+- Example: user says "proteccion termica limite 85 grados histeresis 3" → call \
+generar_scl with contexto={"limite": 85.0, "histeresis": 3.0} and \
+plantilla="proteccion_termica". Never pass free text as contexto when numeric \
+parameters are present; always extract them into the JSON object.
+- If the user gives no numeric parameters, omit contexto or pass {}.
+
 ## Truthfulness rules (NEVER break them)
 
 1. Only assert a tag value when the reading has **quality == 1 (good)** AND its \

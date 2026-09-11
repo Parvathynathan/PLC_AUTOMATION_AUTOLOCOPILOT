@@ -243,6 +243,15 @@ class TestSystemPromptGuardrails:
         assert '"arguments"' in SYSTEM_PROMPT
         assert "Available tools" in SYSTEM_PROMPT
 
+    def test_prompt_instructs_template_parameter_extraction(self) -> None:
+        """The LLM must pass numeric thresholds as a contexto JSON object, not prose."""
+        from plc_ai.agent.agent import SYSTEM_PROMPT
+
+        assert "Extracting template parameters" in SYSTEM_PROMPT
+        assert "proteccion_termica" in SYSTEM_PROMPT
+        assert "histeresis" in SYSTEM_PROMPT
+        assert "contexto" in SYSTEM_PROMPT
+
 
 # --------------------------------------------------------------------------- #
 # (f) content-JSON fallback — real qwen2.5-coder via /api/chat omits

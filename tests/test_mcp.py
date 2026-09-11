@@ -269,6 +269,40 @@ async def test_generar_scl_schema_accepts_string_and_object(live_server: object)
 
 
 # --------------------------------------------------------------------------- #
+# (d4) generar_scl description advertises all 8 templates with their keys
+# --------------------------------------------------------------------------- #
+class TestGenerarSclDescription:
+    """The tool description teaches the LLM the 8 templates and their params."""
+
+    async def test_description_lists_all_eight_templates(self, live_server: object) -> None:
+        tools = await live_server.list_tools()
+        gen = next(t for t in tools if t.name == "generar_scl")
+        description = getattr(gen, "description", "") or ""
+        for template in (
+            "proteccion_termica",
+            "supervision_presion",
+            "supervision_velocidad",
+            "supervision_corriente",
+            "supervision_vibracion",
+            "control_nivel_tanque",
+            "control_arranque_parada",
+            "acumulador_horas",
+        ):
+            assert template in description, f"missing {template!r} in tool description"
+
+    async def test_description_includes_parameter_keys(self, live_server: object) -> None:
+        tools = await live_server.list_tools()
+        gen = next(t for t in tools if t.name == "generar_scl")
+        description = getattr(gen, "description", "") or ""
+        assert "limite" in description and "histeresis" in description
+        assert (
+            "nivel_alto" in description
+            and "nivel_bajo" in description
+            and "nivel_medio" in description
+        )
+
+
+# --------------------------------------------------------------------------- #
 # (d3) generar_scl bad template -> contract, never ToolError (ADR-018)
 # --------------------------------------------------------------------------- #
 @pytest.mark.asyncio

@@ -205,7 +205,7 @@ $ PYTHONPATH=src python3 -c "from plc_ai.openness import OpennessBridgeClient; \
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
-pytest tests/ -q                       # 138 tests, no network, no LLM needed
+pytest tests/ -q                       # 165 tests, no network, no LLM needed
 
 # Diagnostics against the bundled simulator
 python3 scripts/cli.py estado
@@ -262,7 +262,7 @@ Honest engineering — this is an AI/OT bridge; hardware validation is pending.
 
 | Type | Claim | Evidence |
 |------|-------|----------|
-| **FACT** | 138 tests pass, deterministic | `pytest tests/ -q` → 138 passed (29 Phase 1 + 24 Phase 2 + 55 Phases 3–4 + 21 CMMS + 9 Openness) |
+| **FACT** | 165 tests pass, deterministic | `pytest tests/ -q` → 165 passed (29 Phase 1 + 24 Phase 2 + 82 Phases 3–4 + 21 CMMS + 9 Openness) |
 | **FACT** | A real local LLM (Ollama `qwen2.5-coder:7b`) drove the full loop: read live tags, then generated a valid `FB_ProteccionTermica` | Live e2e documented in `docs/LIVE_EVAL.md` (4 real bugs found & fixed) |
 | **FACT** | The SCL validator detects exactly the 3 intentional errors of `scl_bad.scl` | `scripts/cli.py scl validar` output above |
 | **FACT** | The simulator speaks standard OPC UA on `opc.tcp://127.0.0.1:4840`; the client reads it with the asyncua library | `tests/test_simulator.py` + `tests/test_client.py` (real loopback TCP, in-process) |
@@ -283,7 +283,7 @@ Honest engineering — this is an AI/OT bridge; hardware validation is pending.
 - **Simulator scope.** 3 machines / 10 tags with 9 alarm rules — not every
   failure mode of a real plant.
 - **Local LLMs can hallucinate.** Mitigated three ways: the LLM *selects* one of
-  4 deterministic templates (it never writes SCL freely), readings are only
+  8 deterministic templates (it never writes SCL freely), readings are only
   trusted when `quality == 1` **and** the timestamp is fresh, and the agent is
   trained (system prompt) to answer with HECHOS/HIPÓTESIS instead of inventing.
 - **Single-user, stdio MCP.** No HTTP transport, no multi-user session model.

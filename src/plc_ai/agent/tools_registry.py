@@ -156,7 +156,18 @@ _tool_descriptions: dict[str, str] = {
     "leer_alarmas": "Active alarm list from threshold evaluation on current readings.",
     "historial_sensores": "Historical tag series from local CSV store, with optional aggregation.",
     "crear_orden_trabajo": "Create a CMMS work order (JSON file); never writes to the PLC.",
-    "generar_scl": "Generate an IEC 61131-3 SCL FUNCTION_BLOCK from a named template.",
+    "generar_scl": "Generate an IEC 61131-3 SCL FUNCTION_BLOCK from a named template. "
+    "Available templates with their parameter keys — use the exact key: "
+    "proteccion_termica (limite, histeresis), "
+    "supervision_presion (presion_alta, presion_baja), "
+    "supervision_velocidad (velocidad_alta, velocidad_baja), "
+    "supervision_corriente (corriente_max, corriente_retorno), "
+    "supervision_vibracion (vibracion_max, vibracion_histeresis), "
+    "control_nivel_tanque (nivel_alto, nivel_bajo, nivel_medio), "
+    "control_arranque_parada (no numeric params), "
+    "acumulador_horas (no numeric params). "
+    "Template names are resolved tolerant to typos and language variants "
+    "(e.g. 'proteccion_thermica' resolves to 'proteccion_termica').",
     "validar_scl": "Structurally validate SCL source code (balanced blocks, assignments).",
 }
 

@@ -249,6 +249,176 @@ class TestContextoNormalization:
 
 
 # --------------------------------------------------------------------------- #
+# The four new templates (total 8): valid SCL with their canonical params
+# --------------------------------------------------------------------------- #
+class TestNewTemplates:
+    """supervision_velocidad / _corriente / _vibracion / control_nivel_tanque."""
+
+    _PARAMS: dict[str, dict[str, float]] = {
+        "supervision_velocidad": {"velocidad_alta": 1500.0, "velocidad_baja": 1200.0},
+        "supervision_corriente": {"corriente_max": 30.0, "corriente_retorno": 25.0},
+        "supervision_vibracion": {"vibracion_max": 7.0, "vibracion_histeresis": 0.5},
+        "control_nivel_tanque": {
+            "nivel_alto": 90.0,
+            "nivel_bajo": 20.0,
+            "nivel_medio": 50.0,
+        },
+    }
+
+    @pytest.mark.parametrize(
+        ("name", "params"),
+        [
+            ("supervision_velocidad", _PARAMS["supervision_velocidad"]),
+            ("supervision_corriente", _PARAMS["supervision_corriente"]),
+            ("supervision_vibracion", _PARAMS["supervision_vibracion"]),
+            ("control_nivel_tanque", _PARAMS["control_nivel_tanque"]),
+        ],
+    )
+    def test_new_template_generates_valid_scl_with_params(self, name: str, params: dict) -> None:
+        scl, advertencias = generate_scl(
+            objetivo=f"Test block for {name}",
+            contexto=params,
+            plantilla=name,
+        )
+        assert len(scl) > 100, f"Template '{name}' output too short"
+        report = validate_scl(scl)
+        assert report.valido is True, f"Template '{name}' failed validation: {report.errores}"
+        assert "FUNCTION_BLOCK" in scl
+        assert "parametros:" in scl
+        # The declared block name matches the expected FB_ prefix.
+        fb_name = {
+            "supervision_velocidad": "FB_SupervisionVelocidad",
+            "supervision_corriente": "FB_SupervisionCorriente",
+            "supervision_vibracion": "FB_SupervisionVibracion",
+            "control_nivel_tanque": "FB_ControlNivelTanque",
+        }[name]
+        assert f"FUNCTION_BLOCK {fb_name}" in scl
+        # No unrecognised-param warnings: canonical keys were used.
+        assert not any("no reconocidos" in w for w in advertencias)
+
+    @pytest.mark.parametrize("name", sorted(_PARAMS))
+    def test_new_template_has_required_structure(self, name: str) -> None:
+        scl, _ = generate_scl(objetivo="x", plantilla=name)
+        scl_upper = scl.upper()
+        assert "VAR_INPUT" in scl_upper
+        assert "BEGIN" in scl_upper
+        assert "END_FUNCTION_BLOCK" in scl_upper
+
+
+# --------------------------------------------------------------------------- #
+# EN/LLM parameter aliases resolve to canonical keys (CAMBIO 2)
+# --------------------------------------------------------------------------- #
+class TestParamAliases:
+    """English keys (limit_C, hysteresis_C, presion_high, ...) map to canonicals."""
+
+    def test_english_thermal_keys_resolve_to_canonical(self) -> None:
+        scl, advertencias = generate_scl(
+            objetivo="thermal protection",
+            contexto={"limit_C": 85, "hysteresis_C": 3},
+            plantilla="proteccion_termica",
+        )
+        assert "parametros: limite=85, histeresis=3" in scl
+        assert validate_scl(scl).valido is True
+        assert not any("no reconocidos" in w for w in advertencias)
+
+    def test_english_pressure_keys_resolve_to_canonical(self) -> None:
+        scl, advertencias = generate_scl(
+            objetivo="pressure band",
+            contexto={"presion_high": 6.0, "presion_low": 2.0},
+            plantilla="supervision_presion",
+        )
+        assert "parametros: presion_alta=6, presion_baja=2" in scl
+        assert validate_scl(scl).valido is True
+        assert not any("no reconocidos" in w for w in advertencias)
+
+
+# --------------------------------------------------------------------------- #
+# Free-text parameter extraction (CAMBIO 4 — real-e2e bug: defaults vs 85/3)
+# --------------------------------------------------------------------------- #
+class TestParamsFromText:
+    """``contexto`` as free text with explicit thresholds infers the params."""
+
+    def test_extracts_limite_and_histeresis_from_free_text(self) -> None:
+        scl, advertencias = generate_scl(
+            objetivo="motor thermal protection",
+            contexto="proteccion termica para motor con limite 85 grados y histeresis de 3",
+            plantilla="proteccion_termica",
+        )
+        assert "limite=85" in scl
+        assert "histeresis=3" in scl
+        assert "parametros: limite=85, histeresis=3" in scl
+        assert validate_scl(scl).valido is True
+        assert any("inferidos del texto del usuario" in w for w in advertencias)
+
+    def test_extracts_limite_with_unit_suffix(self) -> None:
+        """'limite 85 °C' — key-first pattern wins over the bare number."""
+        scl, advertencias = generate_scl(
+            objetivo="motor thermal protection",
+            contexto="limite 85 °C",
+            plantilla="proteccion_termica",
+        )
+        assert "limite=85" in scl
+        assert any("inferidos" in w for w in advertencias)
+
+    def test_extracts_comma_separated_key_value_pairs(self) -> None:
+        scl, advertencias = generate_scl(
+            objetivo="motor thermal protection",
+            contexto="limite=85, histeresis=3",
+            plantilla="proteccion_termica",
+        )
+        assert "parametros: limite=85, histeresis=3" in scl
+        assert any("inferidos" in w for w in advertencias)
+
+    def test_text_without_numbers_uses_defaults_and_warns(self) -> None:
+        scl, advertencias = generate_scl(
+            objetivo="thermal protection",
+            contexto="Motor runs near the furnace and needs extra margin",
+            plantilla="proteccion_termica",
+        )
+        assert validate_scl(scl).valido is True
+        assert "limite=85" not in scl
+        # Defaults applied + honest warning.
+        assert any("no especificados" in w and "limite=80" in w for w in advertencias)
+
+
+# --------------------------------------------------------------------------- #
+# Validator new checks (CAMBIO 5): duplicates + unusual types
+# --------------------------------------------------------------------------- #
+class TestValidatorNewChecks:
+    """Duplicated declarations across VAR* sections are an error; good SCL stays clean."""
+
+    def test_duplicated_variable_across_sections_fails(self) -> None:
+        scl = (
+            "FUNCTION_BLOCK FB_Dup\n"
+            "VAR_INPUT\n"
+            "    valor : REAL;\n"
+            "END_VAR\n"
+            "VAR_OUTPUT\n"
+            "    valor : REAL;\n"
+            "END_VAR\n"
+            "VAR\n"
+            "    flag : BOOL;\n"
+            "END_VAR\n"
+            "BEGIN\n"
+            "    flag := TRUE;\n"
+            "END_FUNCTION_BLOCK\n"
+        )
+        report = validate_scl(scl)
+        assert report.valido is False
+        assert any("duplicated variable name: valor" in e for e in report.errores)
+
+    def test_normal_scl_has_no_duplicate_error(self) -> None:
+        scl, _ = generate_scl(
+            objetivo="x",
+            contexto={"limite": 85, "histeresis": 3},
+            plantilla="proteccion_termica",
+        )
+        report = validate_scl(scl)
+        assert report.valido is True
+        assert not any("duplicated" in e for e in report.errores)
+
+
+# --------------------------------------------------------------------------- #
 # template resolution: aliases, fuzzy, and unknown
 # --------------------------------------------------------------------------- #
 class TestTemplateResolution:

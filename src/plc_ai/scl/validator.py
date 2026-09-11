@@ -13,7 +13,9 @@ Checks performed:
 - Case-insensitive keyword recognition (``function_block`` same as
   ``FUNCTION_BLOCK``).
 - Variable identifiers must match ``[A-Za-z_][A-Za-z0-9_]*``.
-- Unknown ALL-CAPS tokens are warned (user types are legitimate).
+- Duplicated variable declarations across ``VAR*`` sections are an error.
+- Unknown ALL-CAPS tokens are warned (user types are legitimate); ALL-CAPS
+  declaration types not in the keyword table get a specific type warning.
 
 Output contract (unchanged since Phase 2)::
 
@@ -33,14 +35,20 @@ __all__ = ["KNOWN_KEYWORDS", "SclReport", "validate_scl"]
 KNOWN_KEYWORDS: frozenset[str] = frozenset(
     {
         "AND",
+        "ARRAY",
         "BEGIN",
         "BOOL",
         "BY",
+        "BYTE",
         "CASE",
+        "CHAR",
         "CONSTANT",
+        "DATE",
+        "DATE_AND_TIME",
         "DINT",
         "DO",
         "DOWNTO",
+        "DT",
         "ELSE",
         "ELSIF",
         "END_CASE",
@@ -53,11 +61,15 @@ KNOWN_KEYWORDS: frozenset[str] = frozenset(
         "END_WHILE",
         "EXIT",
         "FOR",
+        "FALSE",
         "FUNCTION",
         "FUNCTION_BLOCK",
         "IF",
         "INT",
+        "LINT",
         "LREAL",
+        "LWORD",
+        "LTIME",
         "MOD",
         "NOT",
         "OF",
@@ -67,15 +79,21 @@ KNOWN_KEYWORDS: frozenset[str] = frozenset(
         "REPEAT",
         "RESOURCE",
         "RETURN",
+        "SINT",
         "STRING",
         "STRUCT",
         "THEN",
         "TIME",
+        "TIME_OF_DAY",
         "TO",
+        "TOD",
         "TRUE",
-        "FALSE",
         "TYPE",
+        "UDINT",
+        "UINT",
+        "ULINT",
         "UNTIL",
+        "USINT",
         "VAR",
         "VAR_ACCESS",
         "VAR_GLOBAL",
@@ -118,6 +136,14 @@ _CONDITION_HEADS = frozenset(
 # Lines where ``:=`` is part of a control-structure header, NOT a standalone assignment
 # that requires a trailing semicolon (e.g. ``FOR i := 0 TO 10 BY 1 DO``).
 _CONTROL_HEADER_KEYWORDS = frozenset({"FOR", "WHILE", "REPEAT"})
+
+# VAR-family section opener (VAR / VAR_INPUT / VAR_OUTPUT / VAR_IN_OUT /
+# VAR_GLOBAL / VAR_ACCESS). Used by the duplicate-declaration pass.
+_VAR_SECTION_RE = re.compile(r"VAR(?:_INPUT|_OUTPUT|_IN_OUT|_GLOBAL|_ACCESS)?\b")
+
+# Simple declaration "name : TYPE ;" — conservative on purpose: multi-line,
+# comma-separated or structured declarations are silently skipped.
+_SIMPLE_DECL_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([A-Za-z_][A-Za-z0-9_]*)\s*;")
 
 # --------------------------------------------------------------------------- #
 # Report dataclass
@@ -237,5 +263,31 @@ def validate_scl(scl: str) -> SclReport:
             # Allow bare '=' in TYPE...END_TYPE, STRUCT...END_STRUCT, etc.
             if not any(kw in line_upper for kw in ("TYPE", "STRUCT", "END_TYPE", "END_STRUCT")):
                 errores.append(f"found '=' where ':=' may be required: {line[:60]!r}")
+
+    # -- duplicate variable names + unusual ALL-CAPS declaration types -- #
+    # A single pass over the VAR* .. END_VAR sections: assignments (":=") and
+    # non-declaration lines are skipped. Declaring the same identifier in two
+    # sections (e.g. VAR_INPUT and VAR_OUTPUT) is a real IEC 61131-3 bug;
+    # ALL-CAPS user-defined types are legitimate (hence a warning, not error).
+    declared_names: dict[str, int] = {}
+    in_var_section = False
+    for line in lines:
+        upper = line.upper()
+        if in_var_section and upper == "END_VAR":
+            in_var_section = False
+        elif _VAR_SECTION_RE.match(upper):
+            in_var_section = True
+        elif in_var_section and ":=" not in line:
+            decl = _SIMPLE_DECL_RE.match(line)
+            if decl is not None:
+                name, type_ = decl.group(1), decl.group(2)
+                declared_names[name] = declared_names.get(name, 0) + 1
+                if type_.isupper() and type_ not in KNOWN_KEYWORDS:
+                    warnings.append(
+                        f"unusual type in declaration: {type_} (user types are legitimate)"
+                    )
+    for name, count in sorted(declared_names.items()):
+        if count > 1:
+            errores.append(f"duplicated variable name: {name}")
 
     return SclReport(valido=not errores, errores=errores, warnings=warnings)
