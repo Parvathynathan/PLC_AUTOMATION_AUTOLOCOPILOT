@@ -144,7 +144,7 @@ Phases 3 and 4 deliver the full two-layer system: a real local-LLM ReAct agent
 plus a deterministic 4-template SCL generator and a robust IEC 61131-3
 structural validator (Phase 4). Phases 1 and 2 remain green.
 
-## REFINAMIENTO CAPA IA (11 Sep 2026) — READY FOR REVIEW
+## REFINAMIENTO CAPA IA (11 Sep 2026) — PROMOTED (commit 8c1b780)
 
 **Bug real (e2e con Ollama):** al pedir "Genera una proteccion termica para el
 motor con limite 85 °C y histeresis de 3 °C", el LLM (`qwen2.5-coder:7b`) usó
@@ -204,7 +204,7 @@ grados y histeresis de 3", "proteccion_termica")` → el SCL contiene
 del texto del usuario: histeresis=3, limite=85 (el LLM mando contexto como
 texto libre)".
 
-**Próximo paso:** review del portfolio-reviewer + promote (mover staging → raíz,
+**Estado final:** APPROVE del portfolio-reviewer (0 blockers, NITs opcionales anotados) → promovido a raíz y commiteado localmente (commit `8c1b780`). Suite: 165 tests, ruff clean, 8 plantillas. Próximo paso: push manual del usuario a GitHub.
 commit local por el promoter, push manual del usuario).
 
 ### Files created / modified (Phases 3+4)
