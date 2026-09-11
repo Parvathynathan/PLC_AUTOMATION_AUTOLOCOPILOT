@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    timeout-minutes: 10
+
+    # Tests are fully hermetic — no Ollama, no real PLC, no external network.
+    # Every OPC UA call runs against the in-process simulator (asyncua).
+    # Every LLM call is mocked.  env CI is set for lib-level idempotency.
+    env:
+      CI: true
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Cache pip packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ matrix.python-version }}-${{ hashFiles('requirements.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-${{ matrix.python-version }}-
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Lint (ruff check)
+        run: python3 -m ruff check src tests scripts
+
+      - name: Format check (ruff format)
+        run: python3 -m ruff format --check src tests scripts
+
+      - name: Run tests
+        run: pytest tests/ -q --tb=short

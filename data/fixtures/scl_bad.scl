@@ -1,0 +1,25 @@
+// ------------------------------------------------------------------
+// FB_BadExample - intentionally broken SCL (3 errors)
+// Error 1: missing END_IF (unbalanced IF/END_IF)
+// Error 2: bare '=' instead of ':=' on an assignment
+// Error 3: missing ';' at end of an assignment
+// ------------------------------------------------------------------
+FUNCTION_BLOCK FB_BadExample
+
+VAR_INPUT
+    velocidad : REAL;
+    limite : REAL;
+END_VAR
+
+VAR_OUTPUT
+    alarma : BOOL;
+END_VAR
+
+BEGIN
+
+    IF velocidad > limite THEN
+        alarma := TRUE
+
+    alarma = FALSE
+
+END_FUNCTION_BLOCK

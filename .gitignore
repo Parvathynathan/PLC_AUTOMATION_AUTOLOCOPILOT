@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Environment / secrets — never commit real credentials
+.env
+.env.local
+.env.*
+!.env.example
+
+# Data (generated at runtime; keep .gitkeep and the small committed fixtures)
+#   data/historical/  -> history CSVs from plc_ai.data_gen
+#   data/work_orders/ -> CMMS JSON work orders (OT_DIR)
+data/*
+!data/.gitkeep
+!data/fixtures/
+data/fixtures/*
+!data/fixtures/history_1d_example.csv
+!data/fixtures/scl_good.scl
+!data/fixtures/scl_bad.scl
+
+# Results — exclude by default, un-ignore the tracked deliverables
+results/*
+!results/metrics.json
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# OS
+.DS_Store
+
+# Pipeline staging directory (builder WIP zone, never committed)
+staging/
+staging/*

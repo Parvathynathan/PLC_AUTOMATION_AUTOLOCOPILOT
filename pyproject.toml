@@ -1,0 +1,60 @@
+[project]
+name = "plc-ai-agent"
+version = "0.1.0"
+description = "PLC AI Diagnostic & Code Agent — predictive diagnostics and SCL code assistance for industrial PLCs with a fully local LLM"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "eLSeR17" }]
+keywords = ["opc-ua", "plc", "s7-1500", "iec-61131-3", "scl", "industrial-ai", "mcp", "predictive-maintenance"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Manufacturing",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+]
+
+[project.urls]
+Homepage = "https://github.com/eLSeR17/plc-ai-agent"
+Repository = "https://github.com/eLSeR17/plc-ai-agent"
+Issues = "https://github.com/eLSeR17/plc-ai-agent/issues"
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0,<9.0", "pytest-asyncio>=0.23,<1.0", "ruff>=0.5,<1.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = [
+    "slow: marks tests that require external resources (deselect with '-m \"not slow\"')",
+    "llm: integration tests that call the real local LLM (deselect with '-m \"not llm\"')",
+    "plc: tests against a real PLC on the shop floor (deselect with '-m \"not plc\"')",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests", "scripts"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "N",   # pep8-naming
+    "UP",  # pyupgrade
+    "B",   # flake8-bugbear
+    "SIM", # flake8-simplify
+    "C4",  # flake8-comprehensions
+]
+ignore = [
+    "E501",  # line length enforced by ruff format, not lint
+]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"
