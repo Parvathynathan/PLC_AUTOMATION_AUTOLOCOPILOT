@@ -408,3 +408,51 @@ async def test_leer_alarmas_triggers_on_fast_fault(tmp_path: Path) -> None:
             assert set(alarm.keys()) == {"id", "tag", "level", "text", "since"}
     finally:
         bg.stop()
+
+
+# --------------------------------------------------------------------------- #
+# (g) Real-endpoint mode: use_simulator=False against an external server
+# --------------------------------------------------------------------------- #
+class TestRealEndpointMode:
+    """The server must NOT start the bundled simulator when
+    ``use_simulator=False`` — it reports ``mode=OPCUA`` and reads tags from the
+    external OPC UA server. This is the exact path the PLCSIM Advanced
+    validation exercises (``scripts/e2e_plcsim.py``)."""
+
+    @pytest.mark.asyncio
+    async def test_leer_estado_mode_opcua_with_external_server(self, tmp_path: Path) -> None:
+        from plc_ai.mcp.server import PlcMcpServer
+        from plc_ai.opcua_simulator import BackgroundSimulator, PlcSimulator
+
+        hist_dir = tmp_path / "hist"
+        ot_dir = tmp_path / "ot"
+        hist_dir.mkdir()
+
+        # External server started BY THE TEST, not by the MCP server.
+        endpoint = _endpoint(_free_port())
+        sim = PlcSimulator(endpoint=endpoint)
+        bg = BackgroundSimulator(sim)
+        bg.start()
+        try:
+            server = PlcMcpServer(
+                endpoint=endpoint,
+                use_simulator=False,
+                hist_dir=hist_dir,
+                ot_dir=ot_dir,
+            )
+            async with server:
+                estado = _json(await server.call_tool("leer_estado", {}))
+                assert set(estado.keys()) == {"plc", "mode", "last_scan_ms", "uptime_s"}
+                assert estado["mode"] == "OPCUA"
+                assert estado["plc"] == endpoint
+
+                # The read path works against the external server (quality 1).
+                read = _json(
+                    await server.call_tool(
+                        "leer_tags", {"tags": ["motor.temp_C", "bomba.presion_bar"]}
+                    )
+                )
+                assert len(read["tags"]) == 2
+                assert all(tag["quality"] == 1 for tag in read["tags"])
+        finally:
+            bg.stop()

@@ -155,3 +155,25 @@ data is now live.
 - `docs/DECISIONS.md` — ADR-001 (transport), ADR-003 (quality model),
   ADR-015 (human review gate).
 - `README.md` — architecture overview and quickstart.
+
+---
+
+## PLCSIM Advanced validation (virtual S7-1500)
+
+Before touching physical hardware you can validate the **entire OPC UA →
+agent path** against a virtual S7-1500 in S7-PLCSIM Advanced (TIA Portal V21
+trial): same native OPC UA server, same tag table scheme (`ns=2;s=<machine>.<tag>`),
+same port 4840, in TCP/IP mode. This closes — for a software controller — the
+README hypothesis that "the same OPC UA client works against a real S7-1500
+with the same tag configuration", and it exercises `scripts/e2e_plcsim.py`
+(read → diagnose ReAct loop, no simulator started). Physical-hardware items on
+this page (firmware, SIMATIC OPC UA license, PLC-side access list) do **not**
+apply to PLCSIM Advanced, but the firewall/network and namespace guidance do.
+
+- Step-by-step setup, tag table, verification and troubleshooting:
+  [`docs/PLCSIM_VALIDATION.md`](PLCSIM_VALIDATION.md)
+- Runner script: `scripts/e2e_plcsim.py` (exits with code 2 and a clear
+  message when the endpoint is unreachable).
+- What PLCSIM Advanced does **not** cover: physical I/O behaviour and the
+  SCL compile loop inside TIA (that goes through the Openness bridge,
+  `docs/TIA_OPENNESS_GUIDE.md`).

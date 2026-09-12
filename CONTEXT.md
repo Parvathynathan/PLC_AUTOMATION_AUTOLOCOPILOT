@@ -365,3 +365,31 @@ the agent inside the Docker network (`OLLAMA_HOST=ollama:11434`) for a live LLM.
 - No secrets: placeholders only in .env.example; .gitignore excludes .env.
 - No git init/push/remotes from this directory (promoter handles commit).
 - All code/docs in English.
+
+## PLCSIM ADVANCED VALIDATION LAYER (11 Sep 2026) — PENDING PROMOTION
+
+Performed AFTER the promotion of commit `8c1b780`; these files live only in
+staging/ and were never committed to production.
+
+- `docs/PLCSIM_VALIDATION.md` — full guide: validating the OPC UA → agent
+  read/diagnose path against a virtual S7-1500 (Siemens PLCSIM Advanced,
+  TIA Portal V21 trial, TCP/IP mode, port 4840, ns=2 tag table). Closes
+  (for a software controller) the README hypothesis "same OPC UA client
+  works against a real S7-1500 with the same tag configuration".
+- `docs/VIDEO_SCRIPT.md` — 5-minute demo script for the PLCSIM validation
+  (honesty rule: the PLC is virtual, SCL compile in TIA is optional).
+- `scripts/e2e_plcsim.py` — runner: ReAct loop against PLCSIM endpoint,
+  fails fast (exit 2) if unreachable, honest trace (=== OPC UA CONNECTION ===
+  summary, tag readings with quality), no LLM assertions.
+- `tests/test_mcp.py` — new `TestRealEndpointMode` class: the MCP server MUST
+  NOT start the bundled simulator when `use_simulator=False`; reads tags from
+  an external OPC UA server started by the test (mode=OPCUA). 1 new test.
+- `docs/REAL_PLC_GUIDE.md` — new section "PLCSIM Advanced validation
+  (virtual S7-1500)" pointing to the guide + runner script.
+- `scripts/hooks/pre-push` + `scripts/hooks/README.md` — pre-push hook
+  commited (ecosystem standard, incl. `ruff format --check` because CI runs
+  it): ruff check + ruff format + EXE001/EXE002 portable + pytest + pip-audit.
+
+Suite: `pytest tests/ -q` → **166 passed** (165 + TestRealEndpointMode).
+`ruff check` clean; `ruff format --check` clean after formatting
+`e2e_plcsim.py`. Scan /home/, /mnt/, sergi, dify → empty.
