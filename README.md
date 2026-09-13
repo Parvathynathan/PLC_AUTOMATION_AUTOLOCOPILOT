@@ -306,6 +306,23 @@ Honest engineering — this is an AI/OT bridge; hardware validation is pending.
 - More SCL templates (PID, interlocking), alarm-correlation diagnostics,
   multi-session MCP (HTTP transport).
 
+## Related portfolio projects
+
+`plc-ai-agent` is part of a public AI-engineering portfolio by
+[eLSeR17](https://github.com/eLSeR17). Sibling projects demonstrate
+complementary skills:
+
+- [`alpha-agent`](https://github.com/eLSeR17/alpha-agent) — LLM agent with
+  function-calling, guardrails and external evaluations.
+- [`smart-contract-rag`](https://github.com/eLSeR17/smart-contract-rag) —
+  production RAG over smart-contract audits with golden-dataset evals and a
+  regression guard.
+- [`evalforge`](https://github.com/eLSeR17/evalforge) — standalone evaluation
+  framework (dual judge, regression guard) that black-box-evaluates the agent
+  projects.
+- [`pdm-agent`](https://github.com/eLSeR17/pdm-agent) — predictive-maintenance
+  agent: sensor ML pipelines feeding an LLM work-order layer.
+
 ## Contributing
 
 Issues and PRs are welcome. Keep changes small and testable: every PR must
