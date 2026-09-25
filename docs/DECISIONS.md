@@ -390,6 +390,58 @@
   skeletons — business-specific logic still needs human review before
   download (unchanged safety invariant).
 
+## ADR-024 — Untrusted input boundary: inert text, exact-type numbers, never raise
+
+- **Status:** Accepted (security hardening, 25 Sep 2026)
+- **Context:** ADR-015 states the central claim of Layer 2: the LLM selects a
+  template, it never writes SCL freely. A probe against the pre-hardening
+  generator falsified that claim: a multi-line `objetivo` escaped its `//`
+  comment and injected a real `FUNCTION_BLOCK FB_Pwned` alongside the intended
+  block, and the project's own `validate_scl()` returned `valido=True` with
+  `errores=[]` — the validator agreed with the attacker. The same probe showed a
+  caller-supplied `float` subclass accepted silently, with no type check and no
+  warning. The documented "never raises" contract was held ad hoc by tolerance
+  rather than by an explicit boundary, and so only incompletely: coercion failures
+  were not enumerated, and unknown parameter keys were echoed verbatim into
+  warnings, a log-forging path.
+  Regression scope: `tests/test_scl.py` grew 52 -> 107 collected cases, suite 222.
+- **Decision:** Treat every caller-controlled value as untrusted at the
+  generator boundary:
+  - All free text (`objetivo`, free-text `contexto`) is flattened into **inert
+    SCL line comments, each capped at 1200 characters**. Line breaks and Unicode
+    control/format characters become spaces, whitespace is collapsed, and `(*`/`*)`
+    block-comment delimiters are neutralized. Confining the text to a `//` line
+    comment is the containment mechanism, so no token inside it is ever
+    executable. Additionally, the `FB_` prefix is rendered `FB-` so untrusted
+    text cannot present itself as a function-block name. No free text is ever
+    interpolated into executable SCL.
+  - Numbers are coerced with **exact type checks** (`type(x) is int|float|str`,
+    never `isinstance`), so a caller-supplied subclass can never have its
+    `__float__`/`__str__`/`keys` invoked. Conversion failures are caught
+    explicitly — there is no blanket `except Exception` in `src/plc_ai/scl/`.
+  - `_TEMPLATE_RANGES` declares the engineering range of every numeric
+    parameter and `_TEMPLATE_BAND_ORDER` declares band ordering, rejecting
+    unit mistakes and inverted bands.
+  - **Warning text does not echo untrusted content.** Free text, parameter values
+    and parameter keys are never echoed — an unrecognized parameter is reported
+    as a count, not as a key name. An unrecognized template name is echoed only
+    after a no-newline / no-control-character check; otherwise a fixed phrase
+    replaces it. Log forging is blocked at the source, so tool output and logs
+    cannot be forged.
+  - `generate_scl()` returns `(scl, advertencias)` on every path, including
+    unresolvable templates and hostile values.
+  The invariant is regression-tested, not merely intended: `tests/test_scl.py`
+  covers the boundary (52 -> 107 cases) and the full suite is 222.
+- **Consequences:** (+) ADR-015's central claim is now actually enforced rather
+  than documented, and a reviewer can verify it in the README's demo `text` block
+  (section 7); (+) the generator has no code-execution path from its arguments;
+  (+) a `bytes` contexto that previously raised `TypeError` now degrades to a
+  warning plus template defaults; (−) exact-type checking is strict by design:
+  legitimate `dict` subclasses such as `OrderedDict`, which `isinstance` used to
+  accept, are now rejected as `contexto`; (−) unknown-parameter warnings report a
+  count rather than the key name, which is slightly worse for debugging a
+  mis-keyed LLM payload.
+
 ---
 
 ## Open questions (for later phases)

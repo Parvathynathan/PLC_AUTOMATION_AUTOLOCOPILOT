@@ -387,10 +387,12 @@ def _as_comments(text: object) -> str:
 
     Line breaks and Unicode control/format characters become spaces, surrounding
     whitespace is collapsed, and SCL block-comment delimiters are neutralised so
-    validator comment stripping cannot change the generated code context. Function-
-    block-looking ``FB_`` identifiers are rendered with a hyphen so untrusted text
-    cannot reproduce an executable declaration token verbatim. The complete
-    rendered comment is capped at 1200 characters.
+    validator comment stripping cannot change the generated code context. The ``//``
+    line comment is itself the containment mechanism, so no token inside it is ever
+    executable: the text may still spell SCL keywords or ordinary identifiers inside
+    the comment. Additionally, the ``FB_`` prefix is rendered ``FB-`` so untrusted
+    text cannot present itself as a function-block name. The complete rendered
+    comment, ``//`` prefix included, is capped at 1200 characters.
     """
     raw = _coerce_untrusted_text(text)
     if raw is None:
@@ -1125,11 +1127,16 @@ def generate_scl(
     When no template can be resolved, the function returns an empty SCL plus an
     explanatory warning instead of raising so the agent can retry with a safe name.
 
-    All caller-controlled free text is confined to one inert SCL line comment:
-    line breaks and Unicode control/format characters become spaces, surrounding
-    whitespace is collapsed, block-comment delimiters and ``FB_`` declaration-like
-    identifiers are neutralised, and the rendered comment is capped at 1200
-    characters. No free text is interpolated into executable SCL.
+    All caller-controlled free text is confined to ``//`` line comments: one
+    comment line for the objective and one for free-text context, each capped at
+    1200 characters including the ``//`` prefix. Line breaks and Unicode
+    control/format characters become spaces and surrounding whitespace is
+    collapsed, so the text cannot leave its comment, and block-comment
+    delimiters are neutralised. The comment confinement is the containment
+    mechanism, so no token inside it is ever executable, although the text may
+    still spell SCL keywords or ordinary identifiers. Additionally, the ``FB_``
+    prefix is rendered ``FB-`` so untrusted text cannot present itself as a
+    function-block name. No free text is interpolated into executable SCL.
 
     ``contexto`` is also normalised for robustness: a dict (or a JSON string)
     is used as template parameters (e.g. ``{"limite": 85, "histeresis": 3}``
