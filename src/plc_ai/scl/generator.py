@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import difflib
 import json
+import math
 import re
 import unicodedata
 from collections.abc import Callable
@@ -44,6 +45,52 @@ _TEMPLATE_PARAMS: dict[str, dict[str, float]] = {
     "control_arranque_parada": {},
     "acumulador_horas": {},
 }
+
+#: Inclusive engineering sanity ranges. They are deliberately broad enough for
+#: industrial equipment while rejecting unit mistakes and implausible values.
+#: Units are respectively degC, bar, rpm, A, mm/s RMS, and percent as documented
+#: by each template. Negative pressure is valid for vacuum/low-pressure processes.
+_TEMPLATE_RANGES: dict[str, dict[str, tuple[float, float]]] = {
+    "proteccion_termica": {"limite": (0.0, 1000.0), "histeresis": (0.0, 1000.0)},
+    "supervision_presion": {
+        "presion_alta": (-100.0, 1000.0),
+        "presion_baja": (-100.0, 1000.0),
+    },
+    "supervision_velocidad": {
+        "velocidad_alta": (0.0, 1_000_000.0),
+        "velocidad_baja": (0.0, 1_000_000.0),
+    },
+    "supervision_corriente": {
+        "corriente_max": (0.0, 10_000.0),
+        "corriente_retorno": (0.0, 10_000.0),
+    },
+    "supervision_vibracion": {
+        "vibracion_max": (0.0, 100.0),
+        "vibracion_histeresis": (0.0, 100.0),
+    },
+    "control_nivel_tanque": {
+        "nivel_alto": (0.0, 100.0),
+        "nivel_bajo": (0.0, 100.0),
+        "nivel_medio": (0.0, 100.0),
+    },
+    "control_arranque_parada": {},
+    "acumulador_horas": {},
+}
+
+#: Strict ascending relationships required inside each numeric band. The helper
+#: below restores every supplied member of a violated band to its default.
+_TEMPLATE_BAND_ORDER: dict[str, tuple[str, ...]] = {
+    "proteccion_termica": ("histeresis", "limite"),
+    "supervision_presion": ("presion_baja", "presion_alta"),
+    "supervision_velocidad": ("velocidad_baja", "velocidad_alta"),
+    "supervision_corriente": ("corriente_retorno", "corriente_max"),
+    "supervision_vibracion": ("vibracion_histeresis", "vibracion_max"),
+    "control_nivel_tanque": ("nivel_bajo", "nivel_medio", "nivel_alto"),
+}
+
+#: A complete ASCII decimal literal. Whitespace, signs-only strings, expressions,
+#: and delimiters are intentionally excluded before float conversion.
+_NUMERIC_LITERAL_RE = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\Z")
 
 #: Common LLM misspellings / English translations of the canonical template
 #: names. Keys are already normalised (see ``_normalize_name``). The LLM is a
@@ -200,39 +247,174 @@ def _resolve_template(input_name: str) -> str | None:
     return matches[0] if matches else None
 
 
-def _fmt_param(value: Any) -> str:
-    """Render a parameter value deterministically (85.0 -> '85')."""
-    if isinstance(value, float) and value.is_integer():
+def _fmt_param(value: float) -> str:
+    """Render a validated finite parameter deterministically (85.0 -> '85')."""
+    if value.is_integer():
         return str(int(value))
     return str(value)
 
 
-def _normalize_contexto(contexto: str | dict[str, Any]) -> tuple[dict[str, Any], str | None]:
-    """Split ``contexto`` into (parameters, free_text).
+def _coerce_untrusted_text(value: object) -> str | None:
+    """Return an exact built-in string without invoking caller-defined methods."""
+    if type(value) is not str:
+        return None
+    return value
 
-    - dict            -> used as the parameter dict (no free text)
-    - JSON string     -> parsed and used the same way
-    - any other str   -> treated as descriptive free text (``None`` params)
+
+def _is_safe_warning_text(value: str) -> bool:
+    """Return whether text is non-empty and cannot forge warning lines or terminal escapes."""
+    return bool(value) and not any(
+        char != " " and (char.isspace() or unicodedata.category(char).startswith("C"))
+        for char in value
+    )
+
+
+def _coerce_and_validate_parameters(
+    template: str,
+    supplied: dict[str, Any],
+    defaults: dict[str, float],
+) -> tuple[dict[str, float], list[str]]:
+    """Return only safe numeric values plus warnings for rejected inputs.
+
+    Values are accepted solely as exact built-in integers/floats or complete ASCII
+    numeric strings. Booleans, containers, arbitrary objects, non-finite numbers,
+    values outside the template's engineering range, and invalid band ordering
+    fall back to the documented default. Warning text never echoes untrusted input.
     """
-    if isinstance(contexto, dict):
-        return dict(contexto), None
-    text = (contexto or "").strip()
+    validated = dict(defaults)
+    warnings: list[str] = []
+    scalar_valid: set[str] = set()
+    ranges = _TEMPLATE_RANGES.get(template, {})
+
+    for key, default in defaults.items():
+        if key not in supplied:
+            continue
+
+        value = supplied[key]
+        coerced: float | None = None
+        reason: str | None = None
+
+        if type(value) is bool:
+            reason = "expected a finite number, not a boolean"
+        elif (
+            type(value) is int
+            or type(value) is float
+            or (type(value) is str and _NUMERIC_LITERAL_RE.fullmatch(value) is not None)
+        ):
+            try:
+                coerced = float(value)
+            except (OverflowError, TypeError, ValueError):
+                # Only exact built-ins reach this conversion; no caller-defined
+                # numeric hooks can run here.
+                reason = "expected a finite numeric literal"
+        else:
+            reason = "expected a finite numeric literal (number or numeric string)"
+
+        if reason is None and coerced is not None and not math.isfinite(coerced):
+            reason = "expected a finite number (NaN and infinity are rejected)"
+
+        if reason is None and coerced is not None:
+            bounds = ranges.get(key)
+            if bounds is None:
+                reason = "no numeric range is configured for this parameter"
+            elif not bounds[0] <= coerced <= bounds[1]:
+                reason = (
+                    f"expected a finite number in [{_fmt_param(bounds[0])}, "
+                    f"{_fmt_param(bounds[1])}]"
+                )
+
+        if reason is not None or coerced is None:
+            warnings.append(
+                f"Invalid parameter '{key}' for template '{template}': "
+                f"{reason or 'invalid numeric value'}; using default {_fmt_param(default)}."
+            )
+            continue
+
+        validated[key] = coerced
+        scalar_valid.add(key)
+
+    band = _TEMPLATE_BAND_ORDER.get(template)
+    if band is not None:
+        ordered_pairs = ((band[index], band[index + 1]) for index in range(len(band) - 1))
+        if not all(validated[left] < validated[right] for left, right in ordered_pairs):
+            band_text = " < ".join(band)
+            for key in band:
+                if key not in scalar_valid:
+                    continue
+                validated[key] = defaults[key]
+                warnings.append(
+                    f"Invalid parameter '{key}' for template '{template}': "
+                    f"value does not satisfy ordered band {band_text}; "
+                    f"using default {_fmt_param(defaults[key])}."
+                )
+
+    return validated, warnings
+
+
+def _normalize_contexto(
+    contexto: object,
+) -> tuple[dict[str, Any], str | None, str | None]:
+    """Split ``contexto`` into parameters, free text, and an optional safe warning.
+
+    Only exact built-in mappings and strings are accepted. An exact mapping is
+    copied defensively; a JSON object string is parsed the same way; any other
+    string is descriptive free text. Unsupported values and malformed JSON use
+    an empty safe fallback and a static warning.
+    """
+    if type(contexto) is dict:
+        return contexto.copy(), None, None
+
+    if type(contexto) is not str:
+        return (
+            {},
+            None,
+            "Unsupported context value; using template defaults and omitting free text.",
+        )
+
+    text = contexto.strip()
     if text.startswith("{"):
         try:
             parsed = json.loads(text)
-        except json.JSONDecodeError:
+        except (ValueError, RecursionError):
             parsed = None
-        if isinstance(parsed, dict):
-            return dict(parsed), None
-    return {}, text
+        if type(parsed) is dict:
+            return parsed.copy(), None, None
+    return {}, text, None
 
 
-def _as_comments(text: str) -> str:
-    """Render free-form user text as safe SCL comment lines."""
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    if not lines:
+def _as_comments(text: object) -> str:
+    """Render untrusted text as one capped, inert SCL line comment.
+
+    Line breaks and Unicode control/format characters become spaces, surrounding
+    whitespace is collapsed, and SCL block-comment delimiters are neutralised so
+    validator comment stripping cannot change the generated code context. Function-
+    block-looking ``FB_`` identifiers are rendered with a hyphen so untrusted text
+    cannot reproduce an executable declaration token verbatim. The complete
+    rendered comment is capped at 1200 characters.
+    """
+    raw = _coerce_untrusted_text(text)
+    if raw is None:
         return ""
-    return "\n".join(f"// {line}" for line in lines)[:1200]
+    flattened = "".join(
+        " " if char.isspace() or unicodedata.category(char).startswith("C") else char
+        for char in raw
+    )
+    safe_text = " ".join(flattened.split())
+    if not safe_text:
+        return ""
+    safe_text = safe_text.replace("(*", "(/").replace("*)", "*/")
+    safe_text = re.sub(r"\bFB_", "FB-", safe_text, flags=re.IGNORECASE)
+    return f"// {safe_text}"[:1200]
+
+
+def _objective_comment(objetivo: object) -> str:
+    """Render an objective through the same inert-comment boundary as free context."""
+    text = _coerce_untrusted_text(objetivo)
+    if text is None:
+        return "// Objetivo: (unavailable)"
+    if not text:
+        return "// Objetivo: (none)"
+    return _as_comments(f"Objetivo: {text}")
 
 
 # --------------------------------------------------------------------------- #
@@ -373,7 +555,7 @@ def _render_proteccion_termica(objetivo: str, contexto: str) -> str:
             _HEADER,
             "// FB_ProteccionTermica - thermal protection with hysteresis",
             _GENERATED_TAG,
-            f"// Objetivo: {objetivo}" if objetivo else "// Objetivo: (none)",
+            _objective_comment(objetivo),
         ]
         + ([_as_comments(contexto)] if contexto else [])
         + [
@@ -434,7 +616,7 @@ def _render_control_arranque_parada(objetivo: str, contexto: str) -> str:
             _HEADER,
             "// FB_ControlArranqueParada - motor start/stop with interlocks",
             _GENERATED_TAG,
-            f"// Objetivo: {objetivo}" if objetivo else "// Objetivo: (none)",
+            _objective_comment(objetivo),
         ]
         + ([_as_comments(contexto)] if contexto else [])
         + [
@@ -493,7 +675,7 @@ def _render_acumulador_horas(objetivo: str, contexto: str) -> str:
             _HEADER,
             "// FB_AcumuladorHoras - operating-hours counter",
             _GENERATED_TAG,
-            f"// Objetivo: {objetivo}" if objetivo else "// Objetivo: (none)",
+            _objective_comment(objetivo),
         ]
         + ([_as_comments(contexto)] if contexto else [])
         + [
@@ -549,7 +731,7 @@ def _render_supervision_presion(objetivo: str, contexto: str) -> str:
             _HEADER,
             "// FB_SupervisionPresion - pressure band with high/low alarms",
             _GENERATED_TAG,
-            f"// Objetivo: {objetivo}" if objetivo else "// Objetivo: (none)",
+            _objective_comment(objetivo),
         ]
         + ([_as_comments(contexto)] if contexto else [])
         + [
@@ -616,7 +798,7 @@ def _render_supervision_velocidad(objetivo: str, contexto: str) -> str:
             _HEADER,
             "// FB_SupervisionVelocidad - velocity band with high/low alarms",
             _GENERATED_TAG,
-            f"// Objetivo: {objetivo}" if objetivo else "// Objetivo: (none)",
+            _objective_comment(objetivo),
         ]
         + ([_as_comments(contexto)] if contexto else [])
         + [
@@ -689,7 +871,7 @@ def _render_supervision_corriente(objetivo: str, contexto: str) -> str:
             _HEADER,
             "// FB_SupervisionCorriente - overcurrent protection with return threshold",
             _GENERATED_TAG,
-            f"// Objetivo: {objetivo}" if objetivo else "// Objetivo: (none)",
+            _objective_comment(objetivo),
         ]
         + ([_as_comments(contexto)] if contexto else [])
         + [
@@ -748,7 +930,7 @@ def _render_supervision_vibracion(objetivo: str, contexto: str) -> str:
             _HEADER,
             "// FB_SupervisionVibracion - vibration supervision with hysteresis",
             _GENERATED_TAG,
-            f"// Objetivo: {objetivo}" if objetivo else "// Objetivo: (none)",
+            _objective_comment(objetivo),
         ]
         + ([_as_comments(contexto)] if contexto else [])
         + [
@@ -809,7 +991,7 @@ def _render_control_nivel_tanque(objetivo: str, contexto: str) -> str:
             _HEADER,
             "// FB_ControlNivelTanque - fill pump on/off band + level alarms",
             _GENERATED_TAG,
-            f"// Objetivo: {objetivo}" if objetivo else "// Objetivo: (none)",
+            _objective_comment(objetivo),
         ]
         + ([_as_comments(contexto)] if contexto else [])
         + [
@@ -940,9 +1122,14 @@ def generate_scl(
     The tool layer must NEVER explode on LLM noise (ADR-018): ``plantilla`` is
     resolved tolerantly (case/spacing/accent-insensitive, EN–ES aliases and
     close misspellings such as ``proteccion_thermica`` -> ``proteccion_termica``).
-    When no template can be resolved or anything else fails, the function
-    returns an empty SCL plus an explanatory warning instead of raising — the
-    agent reads the warnings and can retry with a corrected name.
+    When no template can be resolved, the function returns an empty SCL plus an
+    explanatory warning instead of raising so the agent can retry with a safe name.
+
+    All caller-controlled free text is confined to one inert SCL line comment:
+    line breaks and Unicode control/format characters become spaces, surrounding
+    whitespace is collapsed, block-comment delimiters and ``FB_`` declaration-like
+    identifiers are neutralised, and the rendered comment is capped at 1200
+    characters. No free text is interpolated into executable SCL.
 
     ``contexto`` is also normalised for robustness: a dict (or a JSON string)
     is used as template parameters (e.g. ``{"limite": 85, "histeresis": 3}``
@@ -955,8 +1142,9 @@ def generate_scl(
     and the caller is warned.
 
     Args:
-        objetivo: what the block must do (embedded as a comment).
-        contexto: template parameters (dict/JSON) or free-form context string.
+        objetivo: what the block must do (embedded only as sanitised comment text).
+        contexto: template parameters (dict/JSON) or free-form context string;
+            unsupported runtime values fall back safely with a warning.
         plantilla: template name; noisy variants are resolved (see above).
 
     Returns:
@@ -964,11 +1152,23 @@ def generate_scl(
         list for the caller to surface to the user. On failure ``scl_source``
         is ``""`` and ``advertencias`` describes the reason (never raises).
     """
-    resolved = _resolve_template(str(plantilla) if plantilla is not None else "")
+    if plantilla is None:
+        template_name = ""
+    elif type(plantilla) is str:
+        template_name = plantilla
+    else:
+        available = ", ".join(sorted(TEMPLATES))
+        return "", [f"Plantilla desconocida: nombre no seguro omitido. Disponibles: {available}"]
+
+    resolved = _resolve_template(template_name)
     template = TEMPLATES.get(resolved) if resolved else None
     if template is None:
         available = ", ".join(sorted(TEMPLATES))
-        return "", [f"Plantilla desconocida: {plantilla!r}. Disponibles: {available}"]
+        if not _is_safe_warning_text(template_name):
+            return "", [
+                f"Plantilla desconocida: nombre no seguro omitido. Disponibles: {available}"
+            ]
+        return "", [f"Plantilla desconocida: {template_name!r}. Disponibles: {available}"]
     plantilla = resolved  # canonical name for the warnings below
 
     advertencias: list[str] = [
@@ -978,12 +1178,27 @@ def generate_scl(
         ),
     ]
 
-    params, free_text = _normalize_contexto(contexto)
+    if objetivo is None:
+        safe_objetivo = ""
+    else:
+        safe_objetivo = _coerce_untrusted_text(objetivo)
+        if safe_objetivo is None:
+            safe_objetivo = ""
+            advertencias.append("Objective text was rejected; using no objective text.")
+
+    params, free_text, context_warning = _normalize_contexto(contexto)
+    if context_warning is not None:
+        advertencias.append(context_warning)
 
     # --- alias normalisation: EN/LLM variants -> canonical param keys ---
     aliased_params: dict[str, Any] = {}
+    ignored_key_count = 0
     for key, value in params.items():
-        canonical = _PARAM_ALIASES.get(str(key).lower(), key)
+        safe_key = _coerce_untrusted_text(key)
+        if safe_key is None or not _is_safe_warning_text(safe_key):
+            ignored_key_count += 1
+            continue
+        canonical = _PARAM_ALIASES.get(safe_key.lower(), safe_key)
         aliased_params[canonical] = value
     params = aliased_params
 
@@ -994,10 +1209,10 @@ def generate_scl(
     if free_text is not None:
         inferred_from_text = _extract_params_from_text(free_text, defaults)
         if inferred_from_text:
-            params = {key: float(value) for key, value in inferred_from_text.items()}
+            params = dict(inferred_from_text)
 
-    unknown = sorted(key for key in params if key not in defaults)
-    applied = {**defaults, **{k: v for k, v in params.items() if k in defaults}}
+    unknown_count = sum(key not in defaults for key in params) + ignored_key_count
+    applied, parameter_warnings = _coerce_and_validate_parameters(plantilla, params, defaults)
 
     if free_text is not None:
         if inferred_from_text:
@@ -1023,11 +1238,12 @@ def generate_scl(
 
     if not rendered_contexto:
         advertencias.append("No additional context provided; parameters are template defaults.")
-    if unknown:
+    if unknown_count:
+        label = "parametro no reconocido" if unknown_count == 1 else "parametros no reconocidos"
         advertencias.append(
-            "parametros no reconocidos para la plantilla "
-            f"'{plantilla}': {', '.join(unknown)}; se usan valores por defecto"
+            f"{unknown_count} {label} para la plantilla '{plantilla}'; se usan valores por defecto"
         )
+    advertencias.extend(parameter_warnings)
     missing = [key for key in defaults if key not in params]
     if missing:
         advertencias.append(
@@ -1039,5 +1255,5 @@ def generate_scl(
         "The LLM selects the template and parameters; the generator produces "
         "exact SCL. The LLM never writes SCL freely (ADR-015)."
     )
-    scl = template.render(objetivo, rendered_contexto)
+    scl = template.render(safe_objetivo, rendered_contexto)
     return scl, advertencias

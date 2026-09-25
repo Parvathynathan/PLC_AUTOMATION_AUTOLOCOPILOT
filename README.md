@@ -147,7 +147,22 @@ $ python3 scripts/cli.py scl validar data/fixtures/scl_bad.scl --json
 > The validator catches *exactly* the three intentional errors in the bad
 > fixture — deterministic, no LLM involved.
 
-### 5. TIA Openness bridge (optional, Windows) — honest failure mode
+### 5. Offline golden alarm evaluator
+
+```bash
+python3 scripts/evaluate_alarms.py
+```
+
+Run the evaluator inside the project environment created by
+`pip install -r requirements.txt`. It generates SCL and checks ten golden cases
+covering all 8 templates, including high/low trips, hysteresis release thresholds,
+latched alarms, return-to-service logic, motor start/stop interlocks, operating-hours
+counting, and pump level bands. It performs no network, LLM, compiler, runtime,
+OPC UA server, or real-PLC access. The checks prove deterministic generation and
+structural validation against source-level contracts only; they do not prove
+executable control behavior.
+
+### 6. TIA Openness bridge (optional, Windows) — honest failure mode
 
 ```text
 # Bridge URL not configured -> controlled error, never a crash
@@ -205,7 +220,8 @@ $ PYTHONPATH=src python3 -c "from plc_ai.openness import OpennessBridgeClient; \
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
-pytest tests/ -q                       # 165 tests, no network, no LLM needed
+pytest tests/ -q                       # 222 tests, no network, no LLM needed
+python3 scripts/evaluate_alarms.py     # 10 deterministic golden cases (all 8 templates)
 
 # Diagnostics against the bundled simulator
 python3 scripts/cli.py estado
@@ -262,9 +278,10 @@ Honest engineering — this is an AI/OT bridge; hardware validation is pending.
 
 | Type | Claim | Evidence |
 |------|-------|----------|
-| **FACT** | 165 tests pass, deterministic | `pytest tests/ -q` → 165 passed (29 Phase 1 + 24 Phase 2 + 82 Phases 3–4 + 21 CMMS + 9 Openness) |
+| **FACT** | 222 tests pass, deterministic | `pytest tests/ -q` → 222 passed |
 | **FACT** | A real local LLM (Ollama `qwen2.5-coder:7b`) drove the full loop: read live tags, then generated a valid `FB_ProteccionTermica` | Live e2e documented in `docs/LIVE_EVAL.md` (4 real bugs found & fixed) |
 | **FACT** | The SCL validator detects exactly the 3 intentional errors of `scl_bad.scl` | `scripts/cli.py scl validar` output above |
+| **FACT** | 10/10 golden cases cover all 8 templates and preserve the documented source-level semantics in generated SCL | `python3 scripts/evaluate_alarms.py` |
 | **FACT** | The simulator speaks standard OPC UA on `opc.tcp://127.0.0.1:4840`; the client reads it with the asyncua library | `tests/test_simulator.py` + `tests/test_client.py` (real loopback TCP, in-process) |
 | **FACT** | TIA Portal Openness requires Windows + a license (V18+); its vendor terms prohibit scripted automation | Reviewed in `docs/TIA_OPENNESS_GUIDE.md` (official Siemens documentation) |
 | **HYPOTHESIS** | The same OPC UA client works against a real S7-1500 with the same tag configuration | Not tested — no PLC in the dev environment (tag/namespace mapping documented in `docs/REAL_PLC_GUIDE.md`) |
@@ -280,6 +297,9 @@ Honest engineering — this is an AI/OT bridge; hardware validation is pending.
   `docs/REAL_PLC_GUIDE.md` for the exact steps).
 - **Compilation stops at syntax on Linux.** Layer 2 ends at the SCL validator;
   a real compile needs Windows + TIA Portal Openness + license.
+- **The golden alarm evaluator is source-level, not executable.** It performs no
+  network, LLM, compiler, PLC runtime, OPC UA server, or real-controller access; it
+  proves deterministic generation and validation against golden control semantics only.
 - **Simulator scope.** 3 machines / 10 tags with 9 alarm rules — not every
   failure mode of a real plant.
 - **Local LLMs can hallucinate.** Mitigated three ways: the LLM *selects* one of

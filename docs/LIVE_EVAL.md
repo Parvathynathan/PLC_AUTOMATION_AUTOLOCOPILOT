@@ -111,6 +111,27 @@ defense so the `{scl, advertencias}` contract is always honoured.
 **Regression tests:** `TestTemplateResolution` (5 cases); 2 `test_mcp.py`
 tests (alias → contract preserved, unknown → warning + empty SCL).
 
+## Offline deterministic SCL evaluator
+
+The post-publication quality gate is separate from the LLM run above:
+
+```bash
+python3 scripts/evaluate_alarms.py
+python3 scripts/evaluate_alarms.py --json
+```
+
+Run this inside the project environment created by `pip install -r requirements.txt`.
+Ten golden cases generate real SCL through the deterministic package API, run
+the structural validator, assert validated parameter-header comments, and cover all
+8 templates: thermal hysteresis, pressure high/low bands, overcurrent return
+thresholds, tank-level control, vibration latching, speed re-arm behavior, motor
+start/stop interlocks, and operating-hours counting. The command is deterministic
+and performs no network access.
+
+This proves generator + validator coverage of the documented source-level alarm
+contracts. It does **not** evaluate the LLM, compile or execute the SCL, contact
+an OPC UA server, or validate behavior on a real PLC.
+
 ## Test suite growth
 
 | Stage | Tests | Rationale |
@@ -122,7 +143,10 @@ tests (alias → contract preserved, unknown → warning + empty SCL).
 | Bugfix 3 (session isolation) | 79 (+1) | session isolation regression |
 | Bugfix 4 (dict contexto) | 101 (+22) | contexto normalization + MCP + schema |
 | Bugfix 5 (template alias) | 108 (+7) | template resolution + MCP |
-| Phase 5+6 (CMMS lifecycle + CLI + Openness bridge) | **138** (+30) | cmms, bridge, CLI |
+| Phase 5+6 (CMMS lifecycle + CLI + Openness bridge) | 138 (+30) | cmms, bridge, CLI |
+| Post-publication regression baseline | 166 (+28) | SCL context/alias + simulator/agent coverage |
+| Parameter security + golden evaluator | 201 (+35) | 34 generator security cases + 1 evaluator case |
+| Rejected-review hardening | **222** (+21) | 8 objective-renderer cases, context/control-character safety, hostile coercion, and warning sanitization |
 
 ## Honest limitations
 
@@ -131,6 +155,8 @@ tests (alias → contract preserved, unknown → warning + empty SCL).
 - The SCL was generated and validated but *not compiled* (no Windows/TIA
   environment was available).
 - No real hardware was used; all evaluation was against the simulator.
+- The offline golden alarm evaluator checks generated source semantics only; it
+  does not invoke an LLM, compile/execute SCL, or test a real PLC runtime.
 
 ## Commands used
 
